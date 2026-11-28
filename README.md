@@ -1,1 +1,0 @@
-# educaci-n_del_futuro
