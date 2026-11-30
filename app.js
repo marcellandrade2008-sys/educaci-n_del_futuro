@@ -14,14 +14,54 @@ const defaultCourses = [
     { id: 2, name: "Base de Datos Avanzadas", schedule: "Martes y Jueves 10:00 - 12:00" }
 ];
 
-// Inicializar LocalStorage
-let users = JSON.parse(localStorage.getItem("edu_users")) || defaultUsers;
-let courses = JSON.parse(localStorage.getItem("edu_courses")) || defaultCourses;
+// La información se carga desde el servidor compartido, no desde localStorage.
+let users = [...defaultUsers];
+let courses = [...defaultCourses];
 let currentUser = null;
+let dataReady = false;
 
-const saveData = () => {
-    localStorage.setItem("edu_users", JSON.stringify(users));
-    localStorage.setItem("edu_courses", JSON.stringify(courses));
+async function loadSharedData() {
+    try {
+        const response = await fetch("/api/data", { cache: "no-store" });
+        if (!response.ok) throw new Error("No se pudo cargar la información compartida.");
+
+        const data = await response.json();
+        const localUsers = JSON.parse(localStorage.getItem("edu_users") || "null");
+        const localCourses = JSON.parse(localStorage.getItem("edu_courses") || "null");
+        const shouldMigrate = localStorage.getItem("edu_shared_migrated") !== "true"
+            && (Array.isArray(localUsers) || Array.isArray(localCourses));
+
+        if (shouldMigrate) {
+            users = Array.isArray(localUsers) ? localUsers : data.users;
+            courses = Array.isArray(localCourses) ? localCourses : data.courses;
+            await saveData();
+            localStorage.setItem("edu_shared_migrated", "true");
+        } else {
+            users = Array.isArray(data.users) ? data.users : [...defaultUsers];
+            courses = Array.isArray(data.courses) ? data.courses : [...defaultCourses];
+        }
+        dataReady = true;
+    } catch (error) {
+        console.error(error);
+        users = [...defaultUsers];
+        courses = [...defaultCourses];
+        dataReady = true;
+        alert("No se pudo conectar con el servidor. Se están usando temporalmente las credenciales iniciales.");
+    }
+}
+
+const saveData = async () => {
+    try {
+        const response = await fetch("/api/data", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ users, courses })
+        });
+        if (!response.ok) throw new Error("No se pudo guardar la información.");
+    } catch (error) {
+        console.error(error);
+        alert("Los cambios no se pudieron guardar en el servidor.");
+    }
 };
 
 function parseSchedule(schedule) {
@@ -93,30 +133,39 @@ const welcomeMsg = document.getElementById("welcome-msg");
 // 1. AUTENTICACIÓN Y CONTROL DE ROLES
 document.getElementById("login-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const userIn = document.getElementById("username").value.trim();
-    const passIn = hashPassword(document.getElementById("password").value.trim());
-
-    const found = users.find(u => u.username === userIn && u.password === passIn);
-    if (!found) {
-        alert("Credenciales incorrectas. Intenta nuevamente.");
+    if (!dataReady) {
+        alert("Esperando a que termine de cargar la información compartida.");
         return;
     }
+    const userIn = document.getElementById("username").value.trim();
+    const passIn = document.getElementById("password").value.trim();
 
-    currentUser = found;
-    loginSection.classList.add("hidden");
-    userInfo.classList.remove("hidden");
-    welcomeMsg.textContent = `Bienvenido, ${currentUser.name} (${currentUser.role.toUpperCase()})`;
+    fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: userIn, passwordHash: hashPassword(passIn) })
+    })
+        .then(async response => {
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Credenciales incorrectas.");
+            currentUser = result.user;
 
-    if (currentUser.role === "admin") {
-        adminSection.classList.remove("hidden");
-        renderAdmin();
-    } else if (currentUser.role === "teacher") {
-        teacherSection.classList.remove("hidden");
-        renderTeacher();
-    } else if (currentUser.role === "student") {
-        studentSection.classList.remove("hidden");
-        renderStudent();
-    }
+            loginSection.classList.add("hidden");
+            userInfo.classList.remove("hidden");
+            welcomeMsg.textContent = `Bienvenido, ${currentUser.name} (${currentUser.role.toUpperCase()})`;
+
+            if (currentUser.role === "admin") {
+                adminSection.classList.remove("hidden");
+                renderAdmin();
+            } else if (currentUser.role === "teacher") {
+                teacherSection.classList.remove("hidden");
+                renderTeacher();
+            } else if (currentUser.role === "student") {
+                studentSection.classList.remove("hidden");
+                renderStudent();
+            }
+        })
+        .catch(error => alert(error.message));
 });
 
 document.getElementById("btn-logout").addEventListener("click", () => {
@@ -572,3 +621,5 @@ function renderStudent() {
         </tr>
     `;
 }
+
+loadSharedData();

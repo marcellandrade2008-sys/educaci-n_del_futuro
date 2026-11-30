@@ -1,0 +1,65 @@
+<section id="admin-section" class="hidden">
+    <div class="grid-2">
+        <div class="card">
+            <h2>Gestión de Estudiantes (CRUD)</h2>
+            <form id="student-form">
+                <input type="hidden" id="student-id">
+                <div class="form-group">
+                    <label>Nombre Completo:</label>
+                    <input type="text" id="student-name" required>
+                </div>
+                <div class="form-group">
+                    <label>Número de cédula:</label>
+                    <input type="text" id="student-cedula" inputmode="numeric" pattern="[0-9]+" title="Ingresa solo números" required>
+                </div>
+                <div class="form-group">
+                    <label>Cambiar clave (solo al editar; dejar vacío para conservarla):</label>
+                    <input type="password" id="student-new-password">
+                </div>
+                <div class="form-group">
+                    <label>Curso Asignado:</label>
+                    <select id="student-course" required></select>
+                </div>
+                <button type="submit" class="btn-primary">Guardar Estudiante</button>
+                <button type="button" id="cancel-edit" class="btn-secondary hidden">Cancelar</button>
+            </form>
+            <table>
+                <thead><tr><th>Nombre</th><th>Cédula / Usuario</th><th>Curso</th><th>Acciones</th></tr></thead>
+                <tbody id="students-table"></tbody>
+            </table>
+        </div>
+        <div class="card">
+            <h2>Cursos y Horarios</h2>
+            <form id="course-form">
+                <div class="form-group"><label>Nombre del Curso:</label><input type="text" id="course-name" required></div>
+                <div class="form-group"><label>Horario:</label><input type="text" id="course-schedule" required></div>
+                <div class="form-group"><label>Profesor asignado:</label><select id="course-teacher" required></select></div>
+                <button type="submit" class="btn-primary">Agregar Curso</button>
+            </form>
+            <table>
+                <thead><tr><th>Curso</th><th>Horario</th><th>Profesor</th><th>Acción</th></tr></thead>
+                <tbody id="courses-table"></tbody>
+            </table>
+        </div>
+    </div>
+    <div class="card">
+        <h2>Gestión de Profesores</h2>
+        <form id="teacher-form">
+            <div class="form-group"><label>Nombre Completo:</label><input type="text" id="teacher-name" required></div>
+            <div class="form-group"><label>Número de cédula:</label><input type="text" id="teacher-cedula" inputmode="numeric" pattern="[0-9]+" title="Ingresa solo números" required></div>
+            <div class="form-group"><label>Materia disponible:</label><select id="teacher-course"><option value="" selected>Sin asignar materia</option></select></div>
+            <p>La clave inicial del profesor será 1234.</p>
+            <button type="submit" class="btn-primary">Agregar Profesor</button>
+        </form>
+        <table>
+            <thead><tr><th>Nombre</th><th>Cédula / Usuario</th><th>Materia</th><th>Acción</th></tr></thead>
+            <tbody id="teachers-table"></tbody>
+        </table>
+        <h2 style="margin-top: 1.5rem;">Cambiar contraseña de profesor</h2>
+        <form id="admin-teacher-password-form">
+            <div class="form-group"><label for="admin-teacher-password-select">Profesor:</label><select id="admin-teacher-password-select" required></select></div>
+            <div class="form-group"><label for="admin-teacher-new-password">Nueva contraseña:</label><input type="password" id="admin-teacher-new-password" required></div>
+            <button type="submit" class="btn-primary">Actualizar contraseña</button>
+        </form>
+    </div>
+</section>

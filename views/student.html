@@ -1,0 +1,20 @@
+<section id="student-section" class="card hidden">
+    <h2>Mi Boletín Académico</h2>
+    <div id="student-report-area">
+        <p><strong>Estudiante:</strong> <span id="rep-name"></span></p>
+        <p><strong>Curso Matriculado:</strong> <span id="rep-course"></span></p>
+        <p><strong>Horario:</strong> <span id="rep-schedule"></span></p>
+        <table>
+            <thead><tr><th>Asignatura</th><th>Calificación Final</th><th>Estado Académico</th></tr></thead>
+            <tbody id="student-grades-table"></tbody>
+        </table>
+    </div>
+    <button onclick="window.print()" class="btn-primary" style="margin-top: 15px;">Generar / Imprimir Reporte</button>
+    <h2 style="margin-top: 1.5rem;">Cambiar contraseña</h2>
+    <form id="student-password-form">
+        <div class="form-group"><label for="current-student-password">Contraseña actual:</label><input type="password" id="current-student-password" required></div>
+        <div class="form-group"><label for="new-student-password">Nueva contraseña:</label><input type="password" id="new-student-password" required></div>
+        <div class="form-group"><label for="confirm-student-password">Confirmar nueva contraseña:</label><input type="password" id="confirm-student-password" required></div>
+        <button type="submit" class="btn-primary">Actualizar contraseña</button>
+    </form>
+</section>

@@ -1,0 +1,19 @@
+<section id="teacher-section" class="card hidden">
+    <h2>Registro de Calificaciones (Panel Docente)</h2>
+    <form id="grade-form" class="inline-form">
+        <select id="grade-student" required></select>
+        <input type="number" id="grade-value" min="0" max="10" step="0.1" placeholder="Nota (0 - 10)" required>
+        <button type="submit" class="btn-primary">Asignar Nota</button>
+    </form>
+    <table>
+        <thead><tr><th>Estudiante</th><th>Cédula</th><th>Curso</th><th>Calificación</th><th>Estado</th></tr></thead>
+        <tbody id="teacher-grades-table"></tbody>
+    </table>
+    <h2 style="margin-top: 1.5rem;">Cambiar contraseña</h2>
+    <form id="teacher-password-form">
+        <div class="form-group"><label for="current-teacher-password">Contraseña actual:</label><input type="password" id="current-teacher-password" required></div>
+        <div class="form-group"><label for="new-teacher-password">Nueva contraseña:</label><input type="password" id="new-teacher-password" required></div>
+        <div class="form-group"><label for="confirm-teacher-password">Confirmar nueva contraseña:</label><input type="password" id="confirm-teacher-password" required></div>
+        <button type="submit" class="btn-primary">Actualizar contraseña</button>
+    </form>
+</section>
