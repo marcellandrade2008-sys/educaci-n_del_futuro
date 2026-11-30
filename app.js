@@ -262,7 +262,10 @@ function renderAdmin() {
                         }).join("")}
                     </select>
                 </td>
-                <td><button class="btn-danger" onclick="deleteTeacher(${t.id})">Quitar</button></td>
+                <td>
+                    <button class="btn-edit" onclick="editTeacher(${t.id})">Editar</button>
+                    <button class="btn-danger" onclick="deleteTeacher(${t.id})">Quitar</button>
+                </td>
             </tr>
         `;
     }).join("");
@@ -387,16 +390,34 @@ document.getElementById("cancel-edit").addEventListener("click", resetStudentFor
 
 document.getElementById("teacher-form").addEventListener("submit", (e) => {
     e.preventDefault();
+    const id = document.getElementById("teacher-id").value;
     const name = document.getElementById("teacher-name").value.trim();
     const cedula = document.getElementById("teacher-cedula").value.trim();
     const courseId = document.getElementById("teacher-course").value;
+    const existingTeacher = users.find(user =>
+        user.role === "teacher" && String(user.id) === id
+    );
 
     if (!/^\d+$/.test(cedula)) {
         alert("La cédula debe contener solo números.");
         return;
     }
-    if (users.some(u => u.username === cedula)) {
+    if (users.some(user =>
+        user.username === cedula && String(user.id) !== id
+    )) {
         alert("Ya existe un usuario con ese número de cédula.");
+        return;
+    }
+
+    if (existingTeacher) {
+        existingTeacher.name = name;
+        if (/^\d+$/.test(cedula)) {
+            existingTeacher.cedula = cedula;
+            existingTeacher.username = cedula;
+        }
+        saveData();
+        resetTeacherForm();
+        renderAdmin();
         return;
     }
 
@@ -422,9 +443,41 @@ document.getElementById("teacher-form").addEventListener("submit", (e) => {
     users.push(teacher);
     if (assignedCourse) assignedCourse.teacherId = teacher.id;
     saveData();
-    e.target.reset();
+    resetTeacherForm();
     renderAdmin();
 });
+
+window.editTeacher = (id) => {
+    const teacher = users.find(user =>
+        user.role === "teacher" && String(user.id) === String(id)
+    );
+    if (!teacher) {
+        alert("No se encontró el profesor seleccionado.");
+        return;
+    }
+
+    document.getElementById("teacher-id").value = teacher.id;
+    document.getElementById("teacher-name").value = teacher.name;
+    document.getElementById("teacher-cedula").value = teacher.cedula
+        || (/^\d+$/.test(teacher.username) ? teacher.username : "");
+    document.getElementById("teacher-course").value = "";
+    document.getElementById("teacher-course").disabled = true;
+    document.getElementById("teacher-form-hint").textContent = "La materia asignada no cambia al editar los datos del profesor.";
+    document.getElementById("save-teacher").textContent = "Guardar cambios";
+    document.getElementById("cancel-teacher-edit").classList.remove("hidden");
+    document.getElementById("teacher-name").focus();
+};
+
+function resetTeacherForm() {
+    document.getElementById("teacher-form").reset();
+    document.getElementById("teacher-id").value = "";
+    document.getElementById("teacher-course").disabled = false;
+    document.getElementById("teacher-form-hint").textContent = "La clave inicial del profesor será 1234.";
+    document.getElementById("save-teacher").textContent = "Agregar Profesor";
+    document.getElementById("cancel-teacher-edit").classList.add("hidden");
+}
+
+document.getElementById("cancel-teacher-edit").addEventListener("click", resetTeacherForm);
 
 document.getElementById("admin-teacher-password-form").addEventListener("submit", (e) => {
     e.preventDefault();

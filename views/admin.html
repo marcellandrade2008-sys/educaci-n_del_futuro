@@ -45,11 +45,13 @@
     <div class="card">
         <h2>Gestión de Profesores</h2>
         <form id="teacher-form">
+            <input type="hidden" id="teacher-id">
             <div class="form-group"><label>Nombre Completo:</label><input type="text" id="teacher-name" required></div>
             <div class="form-group"><label>Número de cédula:</label><input type="text" id="teacher-cedula" inputmode="numeric" pattern="[0-9]+" title="Ingresa solo números" required></div>
             <div class="form-group"><label>Materia disponible:</label><select id="teacher-course"><option value="" selected>Sin asignar materia</option></select></div>
-            <p>La clave inicial del profesor será 1234.</p>
-            <button type="submit" class="btn-primary">Agregar Profesor</button>
+            <p id="teacher-form-hint">La clave inicial del profesor será 1234.</p>
+            <button type="submit" id="save-teacher" class="btn-primary">Agregar Profesor</button>
+            <button type="button" id="cancel-teacher-edit" class="btn-secondary hidden">Cancelar</button>
         </form>
         <table>
             <thead><tr><th>Nombre</th><th>Cédula / Usuario</th><th>Materia</th><th>Acción</th></tr></thead>
