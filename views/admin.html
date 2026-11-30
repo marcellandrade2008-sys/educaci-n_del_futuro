@@ -17,14 +17,14 @@
                     <input type="password" id="student-new-password">
                 </div>
                 <div class="form-group">
-                    <label>Curso Asignado:</label>
-                    <select id="student-course" required></select>
+                    <label>Materias asignadas (mínimo 2 y máximo 4 al crear o cambiar; no es obligatorio llegar a 4):</label>
+                    <div id="student-courses" class="course-checkboxes"></div>
                 </div>
                 <button type="submit" class="btn-primary">Guardar Estudiante</button>
                 <button type="button" id="cancel-edit" class="btn-secondary hidden">Cancelar</button>
             </form>
             <table>
-                <thead><tr><th>Nombre</th><th>Cédula / Usuario</th><th>Curso</th><th>Acciones</th></tr></thead>
+                <thead><tr><th>Nombre</th><th>Cédula / Usuario</th><th>Materias</th><th>Acciones</th></tr></thead>
                 <tbody id="students-table"></tbody>
             </table>
         </div>

@@ -1,12 +1,13 @@
 <section id="teacher-section" class="card hidden">
     <h2>Registro de Calificaciones (Panel Docente)</h2>
     <form id="grade-form" class="inline-form">
+        <select id="grade-course" required></select>
         <select id="grade-student" required></select>
         <input type="number" id="grade-value" min="0" max="10" step="0.1" placeholder="Nota (0 - 10)" required>
         <button type="submit" class="btn-primary">Asignar Nota</button>
     </form>
     <table>
-        <thead><tr><th>Estudiante</th><th>Cédula</th><th>Curso</th><th>Calificación</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Estudiante</th><th>Cédula</th><th>Materia</th><th>Calificación</th><th>Estado</th></tr></thead>
         <tbody id="teacher-grades-table"></tbody>
     </table>
     <h2 style="margin-top: 1.5rem;">Cambiar contraseña</h2>

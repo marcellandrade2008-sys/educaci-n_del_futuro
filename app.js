@@ -5,8 +5,8 @@ const hashPassword = (pass) => btoa(pass + "_EDU_FUTURO");
 const defaultUsers = [
     { id: 1, username: "admin", password: hashPassword("1234"), role: "admin", name: "Administrador General" },
     { id: 2, username: "profe1", password: hashPassword("1234"), role: "teacher", name: "Prof. Roberto Méndez" },
-    { id: 3, username: "est1", password: hashPassword("1234"), role: "student", name: "Ana Gómez", courseId: 1, grade: 9.2 },
-    { id: 4, username: "est2", password: hashPassword("1234"), role: "student", name: "Carlos Ruiz", courseId: 2, grade: 6.5 }
+    { id: 3, username: "est1", password: hashPassword("1234"), role: "student", name: "Ana Gómez", courseIds: [1, 2], grades: { "1": 9.2, "2": 0 }, courseId: 1, grade: 9.2 },
+    { id: 4, username: "est2", password: hashPassword("1234"), role: "student", name: "Carlos Ruiz", courseIds: [1, 2], grades: { "1": 0, "2": 6.5 }, courseId: 1, grade: 0 }
 ];
 
 const defaultCourses = [
@@ -36,7 +36,9 @@ async function loadSharedData() {
             const sharedCourses = Array.isArray(data.courses) ? data.courses : [...defaultCourses];
             users = mergeLegacyUsers(sharedUsers, Array.isArray(localUsers) ? localUsers : []);
             courses = mergeLegacyCourses(sharedCourses, Array.isArray(localCourses) ? localCourses : []);
-            if (!await saveData()) throw new Error("No se pudieron migrar los datos locales al servidor.");
+            if (!await saveData({ allowLegacyEnrollments: true })) {
+                throw new Error("No se pudieron migrar los datos locales al servidor.");
+            }
             localStorage.setItem("edu_shared_migrated", "true");
         } else {
             users = Array.isArray(data.users) ? data.users : [...defaultUsers];
@@ -73,12 +75,12 @@ function mergeLegacyCourses(sharedCourses, localCourses) {
     return merged;
 }
 
-const saveData = async () => {
+const saveData = async ({ allowLegacyEnrollments = false } = {}) => {
     try {
         const response = await fetch("/api/data", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ users, courses })
+            body: JSON.stringify({ users, courses, allowLegacyEnrollments })
         });
         if (!response.ok) throw new Error("No se pudo guardar la información.");
         return true;
@@ -96,6 +98,39 @@ function snapshotData() {
 function restoreData(snapshot) {
     users = snapshot.users;
     courses = snapshot.courses;
+}
+
+function getStudentCourseIds(student) {
+    const courseIds = Array.isArray(student.courseIds)
+        ? student.courseIds
+        : student.courseId == null ? [] : [student.courseId];
+    return [...new Set(courseIds.map(Number))]
+        .filter(courseId => Number.isSafeInteger(courseId) && courseId > 0);
+}
+
+function getStudentGrades(student) {
+    const grades = student.grades && typeof student.grades === "object" && !Array.isArray(student.grades)
+        ? { ...student.grades }
+        : {};
+    if (student.courseId != null && student.grade != null
+        && !Object.prototype.hasOwnProperty.call(grades, String(student.courseId))) {
+        grades[String(student.courseId)] = Number(student.grade);
+    }
+    return grades;
+}
+
+function getStudentGrade(student, courseId) {
+    const grades = getStudentGrades(student);
+    const grade = Number(grades[String(courseId)]);
+    return Number.isFinite(grade) ? grade : 0;
+}
+
+function setStudentCourseIds(student, courseIds) {
+    const grades = getStudentGrades(student);
+    student.courseIds = [...new Set(courseIds.map(Number))];
+    student.grades = grades;
+    student.courseId = student.courseIds.length ? student.courseIds[0] : null;
+    student.grade = student.courseId == null ? 0 : getStudentGrade(student, student.courseId);
 }
 
 function parseSchedule(schedule) {
@@ -214,9 +249,16 @@ document.getElementById("btn-logout").addEventListener("click", () => {
 
 // 2. FUNCIONES DEL ADMINISTRADOR (CRUD ESTUDIANTES Y CURSOS)
 function renderAdmin() {
-    // Llenar selector de cursos
-    const courseSelect = document.getElementById("student-course");
-    courseSelect.innerHTML = courses.map(c => `<option value="${c.id}">${c.name}</option>`).join("");
+    const studentCourses = document.getElementById("student-courses");
+    studentCourses.innerHTML = courses.length
+        ? courses.map(course => `
+            <label>
+                <input type="checkbox" name="student-course" value="${course.id}">
+                ${course.name}
+            </label>
+        `).join("")
+        : "<p>No hay materias disponibles.</p>";
+    updateStudentCourseCheckboxes();
 
     const courseTeacherSelect = document.getElementById("course-teacher");
     const teachers = users.filter(u => u.role === "teacher");
@@ -258,12 +300,19 @@ function renderAdmin() {
     const studentsTable = document.getElementById("students-table");
     const students = users.filter(u => u.role === "student");
     studentsTable.innerHTML = students.map(s => {
-        const course = courses.find(c => c.id == s.courseId);
+        const studentCourseIds = getStudentCourseIds(s);
+        const studentCourseNames = studentCourseIds
+            .map(courseId => courses.find(course => String(course.id) === String(courseId)))
+            .filter(Boolean)
+            .map(course => course.name);
         return `
             <tr>
                 <td>${s.name}</td>
                 <td>${s.cedula || "Sin registrar"}</td>
-                <td>${course ? course.name : "Sin asignar"}</td>
+                <td>
+                    ${studentCourseNames.length ? studentCourseNames.join(", ") : "Sin asignar"}
+                    ${studentCourseIds.length < 2 ? '<br><span class="badge-fail">Pendiente: mínimo 2 materias</span>' : ""}
+                </td>
                 <td>
                     <button class="btn-edit" onclick="editStudent(${s.id})">Editar</button>
                     <button class="btn-danger" onclick="deleteStudent(${s.id})">Eliminar</button>
@@ -304,6 +353,16 @@ function renderAdmin() {
         `;
     }).join("");
 }
+
+function updateStudentCourseCheckboxes() {
+    const checkboxes = [...document.querySelectorAll('input[name="student-course"]')];
+    const selectedCount = checkboxes.filter(checkbox => checkbox.checked).length;
+    checkboxes.forEach(checkbox => {
+        checkbox.disabled = !checkbox.checked && selectedCount >= 4;
+    });
+}
+
+document.getElementById("student-courses").addEventListener("change", updateStudentCourseCheckboxes);
 
 document.getElementById("teachers-table").addEventListener("change", (e) => {
     const select = e.target;
@@ -356,7 +415,8 @@ document.getElementById("student-form").addEventListener("submit", async (e) => 
     const id = document.getElementById("student-id").value;
     const name = document.getElementById("student-name").value.trim();
     const cedula = document.getElementById("student-cedula").value.trim();
-    const courseId = parseInt(document.getElementById("student-course").value);
+    const courseIds = [...document.querySelectorAll('input[name="student-course"]:checked')]
+        .map(checkbox => Number(checkbox.value));
 
     if (!/^\d+$/.test(cedula)) {
         alert("La cédula debe contener solo números.");
@@ -367,20 +427,39 @@ document.getElementById("student-form").addEventListener("submit", async (e) => 
         return;
     }
 
+    if (courseIds.length > 4) {
+        alert("Un estudiante puede tener como máximo 4 materias.");
+        return;
+    }
+
+    const existingStudent = id
+        ? users.find(user => user.role === "student" && String(user.id) === id)
+        : null;
+    const previousCourseIds = existingStudent ? getStudentCourseIds(existingStudent) : [];
+    const coursesChanged = !existingStudent
+        || [...previousCourseIds].sort((a, b) => a - b).join(",")
+            !== [...courseIds].sort((a, b) => a - b).join(",");
+    if (coursesChanged && courseIds.length < 2) {
+        alert("Al crear un estudiante o cambiar sus materias, asígnale entre 2 y 4.");
+        return;
+    }
+
     const previousData = snapshotData();
     if (id) {
-        // Actualizar
-        const index = users.findIndex(u => u.id == id);
+        const index = users.findIndex(u => String(u.id) === id);
+        if (index < 0) {
+            alert("No se encontró el estudiante seleccionado.");
+            return;
+        }
         users[index].name = name;
         users[index].cedula = cedula;
         users[index].username = cedula;
-        users[index].courseId = courseId;
+        setStudentCourseIds(users[index], courseIds);
         const newPassword = document.getElementById("student-new-password").value.trim();
         if (newPassword) {
             users[index].password = hashPassword(newPassword);
         }
     } else {
-        // Crear
         const newStudent = {
             id: Date.now(),
             username: cedula,
@@ -388,9 +467,12 @@ document.getElementById("student-form").addEventListener("submit", async (e) => 
             password: hashPassword("1234"),
             role: "student",
             name,
-            courseId,
+            courseIds: [],
+            grades: {},
+            courseId: null,
             grade: 0
         };
+        setStudentCourseIds(newStudent, courseIds);
         users.push(newStudent);
     }
 
@@ -404,11 +486,19 @@ document.getElementById("student-form").addEventListener("submit", async (e) => 
 });
 
 window.editStudent = (id) => {
-    const st = users.find(u => u.id === id);
+    const st = users.find(u => String(u.id) === String(id));
+    if (!st) {
+        alert("No se encontró el estudiante seleccionado.");
+        return;
+    }
     document.getElementById("student-id").value = st.id;
     document.getElementById("student-name").value = st.name;
     document.getElementById("student-cedula").value = st.cedula || (/^\d+$/.test(st.username) ? st.username : "");
-    document.getElementById("student-course").value = st.courseId;
+    const selectedCourseIds = getStudentCourseIds(st).map(String);
+    document.querySelectorAll('input[name="student-course"]').forEach(checkbox => {
+        checkbox.checked = selectedCourseIds.includes(checkbox.value);
+    });
+    updateStudentCourseCheckboxes();
     document.getElementById("cancel-edit").classList.remove("hidden");
 };
 
@@ -587,60 +677,115 @@ document.getElementById("course-form").addEventListener("submit", (e) => {
     renderAdmin();
 });
 
-window.deleteCourse = (id) => {
-    courses = courses.filter(c => c.id !== id);
-    saveData();
+window.deleteCourse = async (id) => {
+    const courseId = String(id);
+    const affectedStudents = users.filter(user =>
+        user.role === "student"
+        && getStudentCourseIds(user).some(assignedCourseId => String(assignedCourseId) === courseId)
+    );
+    if (affectedStudents.some(student => getStudentCourseIds(student).length <= 2)) {
+        alert("No se puede eliminar: algún estudiante quedaría con menos de 2 materias. Reasigna sus materias primero.");
+        return;
+    }
+
+    const previousData = snapshotData();
+    affectedStudents.forEach(student => {
+        const remainingCourseIds = getStudentCourseIds(student)
+            .filter(assignedCourseId => String(assignedCourseId) !== courseId);
+        const grades = getStudentGrades(student);
+        delete grades[courseId];
+        student.courseIds = remainingCourseIds;
+        student.grades = grades;
+        student.courseId = remainingCourseIds.length ? remainingCourseIds[0] : null;
+        student.grade = student.courseId == null ? 0 : Number(grades[String(student.courseId)] || 0);
+    });
+    courses = courses.filter(course => String(course.id) !== courseId);
+    if (!await saveData()) {
+        restoreData(previousData);
+        renderAdmin();
+        return;
+    }
     renderAdmin();
 };
 
 // 3. FUNCIONES DEL PROFESOR (CALIFICACIONES)
 function getStudentsForTeacher(teacherId) {
-    const assignedCourseIds = courses
-        .filter(course => String(course.teacherId) === String(teacherId))
-        .map(course => String(course.id));
-    return users.filter(user =>
-        user.role === "student" && assignedCourseIds.includes(String(user.courseId))
+    const assignedCourses = courses.filter(course =>
+        String(course.teacherId) === String(teacherId)
+    );
+    return assignedCourses.flatMap(course =>
+        users
+            .filter(user => user.role === "student"
+                && getStudentCourseIds(user).some(courseId => String(courseId) === String(course.id)))
+            .map(student => ({ student, course }))
     );
 }
 
-function renderTeacher() {
-    const students = getStudentsForTeacher(currentUser.id);
-    const select = document.getElementById("grade-student");
+function renderTeacherStudents(courseId) {
+    const studentSelect = document.getElementById("grade-student");
     const gradeInput = document.getElementById("grade-value");
     const gradeButton = document.querySelector("#grade-form button[type='submit']");
-    select.innerHTML = students.length
-        ? students.map(s => `<option value="${s.id}">${s.name} (Cédula: ${s.cedula || "Sin registrar"})</option>`).join("")
-        : '<option value="" selected disabled>No hay alumnos inscritos en tus materias</option>';
-    select.disabled = students.length === 0;
+    const students = users.filter(user => user.role === "student"
+        && getStudentCourseIds(user).some(id => String(id) === String(courseId)));
+    studentSelect.innerHTML = students.length
+        ? `<option value="" selected disabled>Selecciona un estudiante</option>
+            ${students.map(student => `<option value="${student.id}">${student.name} (Cédula: ${student.cedula || "Sin registrar"})</option>`).join("")}`
+        : '<option value="" selected disabled>No hay estudiantes en esta materia</option>';
+    studentSelect.disabled = students.length === 0;
     gradeInput.disabled = students.length === 0;
     gradeButton.disabled = students.length === 0;
+}
+
+function renderTeacher() {
+    const teacherCourses = courses.filter(course =>
+        String(course.teacherId) === String(currentUser.id)
+    );
+    const courseSelect = document.getElementById("grade-course");
+    courseSelect.innerHTML = teacherCourses.length
+        ? `<option value="" disabled>Selecciona una materia</option>
+            ${teacherCourses.map(course => `<option value="${course.id}">${course.name}</option>`).join("")}`
+        : '<option value="" selected disabled>No tienes materias asignadas</option>';
+    courseSelect.disabled = teacherCourses.length === 0;
+    if (teacherCourses.length) courseSelect.value = String(teacherCourses[0].id);
+    renderTeacherStudents(courseSelect.value);
 
     const tbody = document.getElementById("teacher-grades-table");
-    tbody.innerHTML = students.length ? students.map(s => {
-        const course = courses.find(c => String(c.id) === String(s.courseId));
-        const status = s.grade >= 7 ? '<span class="badge-pass">Aprobado</span>' : '<span class="badge-fail">Reprobado</span>';
+    const enrollments = getStudentsForTeacher(currentUser.id);
+    tbody.innerHTML = enrollments.length ? enrollments.map(({ student, course }) => {
+        const grade = getStudentGrade(student, course.id);
+        const status = grade >= 7 ? '<span class="badge-pass">Aprobado</span>' : '<span class="badge-fail">Reprobado</span>';
         return `
             <tr>
-                <td>${s.name}</td>
-                <td>${s.cedula || "Sin registrar"}</td>
-                <td>${course ? course.name : "N/A"}</td>
-                <td><strong>${s.grade.toFixed(2)}</strong></td>
+                <td>${student.name}</td>
+                <td>${student.cedula || "Sin registrar"}</td>
+                <td>${course.name}</td>
+                <td><strong>${grade.toFixed(2)}</strong></td>
                 <td>${status}</td>
             </tr>
         `;
     }).join("") : '<tr><td colspan="5">No hay alumnos inscritos en las materias asignadas.</td></tr>';
 }
 
-document.getElementById("grade-form").addEventListener("submit", (e) => {
+document.getElementById("grade-course").addEventListener("change", (e) => {
+    renderTeacherStudents(e.target.value);
+});
+
+document.getElementById("grade-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const studentId = document.getElementById("grade-student").value;
+    const courseId = document.getElementById("grade-course").value;
     const grade = Number(document.getElementById("grade-value").value);
-    const student = getStudentsForTeacher(currentUser.id).find(user =>
-        String(user.id) === studentId
+    const course = courses.find(item =>
+        String(item.id) === courseId && String(item.teacherId) === String(currentUser.id)
+    );
+    const student = users.find(user =>
+        user.role === "student"
+        && String(user.id) === studentId
+        && getStudentCourseIds(user).some(id => String(id) === courseId)
     );
 
-    if (!student) {
-        alert("Solo puedes calificar alumnos inscritos en tus materias.");
+    if (!student || !course) {
+        alert("Solo puedes calificar estudiantes inscritos en tus materias.");
         renderTeacher();
         return;
     }
@@ -649,10 +794,19 @@ document.getElementById("grade-form").addEventListener("submit", (e) => {
         return;
     }
 
-    student.grade = grade;
-    saveData();
-    renderTeacher();
+    const previousData = snapshotData();
+    student.grades = getStudentGrades(student);
+    student.grades[courseId] = grade;
+    if (String(student.courseId) === courseId) student.grade = grade;
+    if (!await saveData()) {
+        restoreData(previousData);
+        renderTeacher();
+        return;
+    }
     e.target.reset();
+    renderTeacher();
+    document.getElementById("grade-course").value = courseId;
+    renderTeacherStudents(courseId);
     alert("Calificación actualizada correctamente.");
 });
 
@@ -706,22 +860,32 @@ setupPasswordChangeForm(
 
 // 4. FUNCIONES DEL ESTUDIANTE (CONSULTA Y REPORTE)
 function renderStudent() {
-    const course = courses.find(c => c.id == currentUser.courseId);
+    const studentCourses = getStudentCourseIds(currentUser)
+        .map(courseId => courses.find(course => String(course.id) === String(courseId)))
+        .filter(Boolean);
     document.getElementById("rep-name").textContent = currentUser.name;
-    document.getElementById("rep-course").textContent = course ? course.name : "No asignado";
-    document.getElementById("rep-schedule").textContent = course ? course.schedule : "N/A";
+    document.getElementById("rep-course").textContent = studentCourses.length
+        ? studentCourses.map(course => course.name).join(", ")
+        : "Sin materias asignadas";
+    document.getElementById("rep-schedule").textContent = studentCourses.length
+        ? studentCourses.map(course => `${course.name}: ${course.schedule}`).join(" | ")
+        : "N/A";
 
-    const status = currentUser.grade >= 7
-        ? '<span class="badge-pass">APROBADO</span>'
-        : '<span class="badge-fail">REPROBADO</span>';
-
-    document.getElementById("student-grades-table").innerHTML = `
-        <tr>
-            <td>${course ? course.name : "Sin materia"}</td>
-            <td><strong>${currentUser.grade.toFixed(2)} / 10.00</strong></td>
-            <td>${status}</td>
-        </tr>
-    `;
+    document.getElementById("student-grades-table").innerHTML = studentCourses.length
+        ? studentCourses.map(course => {
+            const grade = getStudentGrade(currentUser, course.id);
+            const status = grade >= 7
+                ? '<span class="badge-pass">APROBADO</span>'
+                : '<span class="badge-fail">REPROBADO</span>';
+            return `
+                <tr>
+                    <td>${course.name}</td>
+                    <td><strong>${grade.toFixed(2)} / 10.00</strong></td>
+                    <td>${status}</td>
+                </tr>
+            `;
+        }).join("")
+        : '<tr><td colspan="3">Aún no tienes materias asignadas.</td></tr>';
 }
 
 loadSharedData();

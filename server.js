@@ -23,8 +23,8 @@ const defaultState = {
     users: [
         { id: 1, username: "admin", password: "MTIzNF9FRFVfRlVUVVJP", role: "admin", name: "Administrador General" },
         { id: 2, username: "profe1", password: "MTIzNF9FRFVfRlVUVVJP", role: "teacher", name: "Prof. Roberto Méndez" },
-        { id: 3, username: "est1", password: "MTIzNF9FRFVfRlVUVVJP", role: "student", name: "Ana Gómez", courseId: 1, grade: 9.2 },
-        { id: 4, username: "est2", password: "MTIzNF9FRFVfRlVUVVJP", role: "student", name: "Carlos Ruiz", courseId: 2, grade: 6.5 }
+        { id: 3, username: "est1", password: "MTIzNF9FRFVfRlVUVVJP", role: "student", name: "Ana Gómez", courseIds: [1, 2], grades: { "1": 9.2, "2": 0 }, courseId: 1, grade: 9.2 },
+        { id: 4, username: "est2", password: "MTIzNF9FRFVfRlVUVVJP", role: "student", name: "Carlos Ruiz", courseIds: [1, 2], grades: { "1": 0, "2": 6.5 }, courseId: 1, grade: 0 }
     ],
     courses: [
         { id: 1, name: "Calidad de Software", schedule: "Lunes y Miércoles 08:00 - 10:00" },
@@ -48,6 +48,15 @@ function validateState(state) {
             || typeof user.name !== "string") {
             throw new Error("Hay un usuario con datos incompletos o inválidos.");
         }
+        if (user.role === "student") {
+            const courseIds = getUserCourseIds(user);
+            if (courseIds.length > 4) {
+                throw new Error("Un estudiante puede tener como máximo 4 materias.");
+            }
+            if (courseIds.some(id => !Number.isSafeInteger(Number(id)) || Number(id) < 1)) {
+                throw new Error("Hay una materia asignada con un identificador inválido.");
+            }
+        }
     }
 
     for (const course of state.courses) {
@@ -55,6 +64,56 @@ function validateState(state) {
             || typeof course.name !== "string"
             || typeof course.schedule !== "string") {
             throw new Error("Hay una materia con datos incompletos o inválidos.");
+        }
+    }
+}
+
+function getUserCourseIds(user) {
+    const courseIds = Array.isArray(user.courseIds)
+        ? user.courseIds
+        : user.courseId == null ? [] : [user.courseId];
+    return [...new Set(courseIds.map(id => String(Number(id))))];
+}
+
+function normalizeStudent(user) {
+    if (user.role !== "student") return user;
+
+    const courseIds = getUserCourseIds(user).map(Number);
+    const grades = user.grades && typeof user.grades === "object" && !Array.isArray(user.grades)
+        ? { ...user.grades }
+        : {};
+    if (user.courseId != null && user.grade != null
+        && !Object.prototype.hasOwnProperty.call(grades, String(user.courseId))) {
+        grades[String(user.courseId)] = Number(user.grade);
+    }
+
+    const primaryCourseId = courseIds.length ? courseIds[0] : null;
+    return {
+        ...user,
+        courseIds,
+        grades,
+        courseId: primaryCourseId,
+        grade: primaryCourseId == null ? 0 : Number(grades[String(primaryCourseId)] || 0)
+    };
+}
+
+async function validateEnrollmentChanges(state, allowLegacyEnrollments) {
+    const existing = await pool.query(
+        "SELECT user_data FROM edu_users WHERE role = 'student'"
+    );
+    const existingStudents = new Map(existing.rows.map(row => [
+        String(row.user_data.id),
+        getUserCourseIds(row.user_data).sort()
+    ]));
+
+    for (const rawUser of state.users.filter(user => user.role === "student")) {
+        const student = normalizeStudent(rawUser);
+        const courseIds = getUserCourseIds(student).sort();
+        const previousCourseIds = existingStudents.get(String(student.id));
+        const enrollmentChanged = !previousCourseIds
+            || previousCourseIds.join(",") !== courseIds.join(",");
+        if (enrollmentChanged && courseIds.length < 2 && !allowLegacyEnrollments) {
+            throw new Error("Al crear o cambiar las materias de un estudiante, asígnale entre 2 y 4.");
         }
     }
 }
@@ -75,16 +134,19 @@ async function replaceState(client, state) {
         await client.query("DELETE FROM edu_courses");
         await client.query("DELETE FROM edu_users");
 
-        for (const user of state.users) {
+        for (const originalUser of state.users) {
+            const user = normalizeStudent(originalUser);
+            const courseIds = getUserCourseIds(user);
             await client.query(
-                `INSERT INTO edu_users (id, username, password, role, course_id, grade, user_data)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+                `INSERT INTO edu_users (id, username, password, role, course_id, course_ids, grade, user_data)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
                 [
                     String(user.id),
                     user.username,
                     user.password,
                     user.role,
-                    user.courseId == null ? null : String(user.courseId),
+                    courseIds.length ? courseIds[0] : null,
+                    courseIds,
                     user.grade == null ? null : user.grade,
                     JSON.stringify(user)
                 ]
@@ -117,6 +179,7 @@ async function initializeDatabase() {
                 password TEXT NOT NULL,
                 role TEXT NOT NULL CHECK (role IN ('admin', 'teacher', 'student')),
                 course_id BIGINT,
+                course_ids BIGINT[] NOT NULL DEFAULT '{}',
                 grade DOUBLE PRECISION,
                 user_data JSONB NOT NULL
             )
@@ -127,6 +190,27 @@ async function initializeDatabase() {
                 teacher_id BIGINT,
                 course_data JSONB NOT NULL
             )
+        `);
+        await client.query(`
+            ALTER TABLE edu_users
+            ADD COLUMN IF NOT EXISTS course_ids BIGINT[] NOT NULL DEFAULT '{}'
+        `);
+        await client.query(`
+            UPDATE edu_users
+            SET course_ids = ARRAY[course_id]
+            WHERE cardinality(course_ids) = 0 AND course_id IS NOT NULL
+        `);
+        await client.query(`
+            UPDATE edu_users
+            SET user_data = user_data || jsonb_build_object(
+                'courseIds', to_jsonb(course_ids),
+                'grades', CASE
+                    WHEN course_id IS NOT NULL AND grade IS NOT NULL
+                    THEN jsonb_build_object(course_id::text, grade)
+                    ELSE '{}'::jsonb
+                END
+            )
+            WHERE role = 'student' AND NOT (user_data ? 'courseIds')
         `);
         await client.query("CREATE INDEX IF NOT EXISTS edu_users_role_idx ON edu_users (role)");
 
@@ -274,9 +358,11 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/data" && request.method === "PUT") {
+        let payload;
         let state;
         try {
-            state = await readRequestJson(request);
+            payload = await readRequestJson(request);
+            state = { users: payload.users, courses: payload.courses };
             validateState(state);
         } catch (error) {
             sendJson(response, 400, { error: error.message });
@@ -284,6 +370,7 @@ const server = http.createServer(async (request, response) => {
         }
 
         try {
+            await validateEnrollmentChanges(state, payload.allowLegacyEnrollments === true);
             await queueStateWrite(state);
             sendJson(response, 200, { ok: true });
         } catch (error) {

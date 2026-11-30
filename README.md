@@ -29,3 +29,5 @@ No agregue la URL de conexión al código ni la suba al repositorio. El archivo 
 ## Persistencia y migración
 
 Las cuentas nuevas, contraseñas, cursos y asignaciones se guardan en PostgreSQL en una transacción. Si existe el archivo antiguo `data/state.json` al inicializar una base vacía, sus registros se importan una sola vez; una base ya inicializada no se reemplaza en despliegues posteriores.
+
+Al crear un estudiante o cambiar su selección de materias, debe tener entre 2 y 4. Las inscripciones anteriores se conservan; el administrador puede corregirlas gradualmente.
