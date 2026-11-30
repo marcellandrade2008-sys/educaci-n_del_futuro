@@ -5,6 +5,9 @@ const crypto = require("crypto");
 
 const root = __dirname;
 const port = Number(process.env.PORT || 3000);
+if (process.env.RENDER === "true" && !process.env.DATA_FILE) {
+    throw new Error("DATA_FILE debe apuntar al disco persistente de Render (por ejemplo, /var/data/state.json).");
+}
 const dataFile = process.env.DATA_FILE || path.join(root, "data", "state.json");
 
 const defaultState = {
@@ -22,10 +25,27 @@ const defaultState = {
 
 fs.mkdirSync(path.dirname(dataFile), { recursive: true });
 if (!fs.existsSync(dataFile)) {
-    fs.writeFileSync(dataFile, JSON.stringify(defaultState, null, 2));
+    const previousDataFile = path.join(root, "data", "state.json");
+    if (path.resolve(previousDataFile) !== path.resolve(dataFile) && fs.existsSync(previousDataFile)) {
+        fs.copyFileSync(previousDataFile, dataFile);
+    } else {
+        fs.writeFileSync(dataFile, JSON.stringify(defaultState, null, 2));
+    }
 }
 
 let writeQueue = Promise.resolve();
+
+function writeState(state) {
+    const temporaryFile = `${dataFile}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+    fs.writeFileSync(temporaryFile, JSON.stringify(state, null, 2));
+    fs.renameSync(temporaryFile, dataFile);
+}
+
+function queueStateWrite(state) {
+    const write = () => writeState(state);
+    writeQueue = writeQueue.then(write, write);
+    return writeQueue;
+}
 
 function hashPassword(passwordHash) {
     const salt = crypto.randomBytes(16).toString("hex");
@@ -103,10 +123,7 @@ const server = http.createServer(async (request, response) => {
 
             if (typeof user.password === "string" && !user.password.startsWith("scrypt$")) {
                 user.password = hashPassword(String(credentials.passwordHash));
-                writeQueue = writeQueue.then(() => {
-                    fs.writeFileSync(dataFile, JSON.stringify(state, null, 2));
-                });
-                await writeQueue;
+                await queueStateWrite(state);
             }
 
             const safeUser = { ...user };
@@ -135,10 +152,7 @@ const server = http.createServer(async (request, response) => {
                 return;
             }
 
-            writeQueue = writeQueue.then(() => {
-                fs.writeFileSync(dataFile, JSON.stringify(state, null, 2));
-            });
-            await writeQueue;
+            await queueStateWrite(state);
             sendJson(response, 200, { ok: true });
         } catch (error) {
             sendJson(response, 400, { error: error.message });
@@ -147,6 +161,10 @@ const server = http.createServer(async (request, response) => {
     }
 
     const requestedPath = url.pathname === "/" ? "/index.html" : url.pathname;
+    if (!["/index.html", "/app.js", "/styles.css"].includes(requestedPath)) {
+        response.writeHead(404).end("Not found");
+        return;
+    }
     const filePath = path.resolve(root, `.${requestedPath}`);
     if (!filePath.startsWith(root + path.sep)) {
         response.writeHead(403).end("Forbidden");

@@ -32,9 +32,11 @@ async function loadSharedData() {
             && (Array.isArray(localUsers) || Array.isArray(localCourses));
 
         if (shouldMigrate) {
-            users = Array.isArray(localUsers) ? localUsers : data.users;
-            courses = Array.isArray(localCourses) ? localCourses : data.courses;
-            await saveData();
+            const sharedUsers = Array.isArray(data.users) ? data.users : [...defaultUsers];
+            const sharedCourses = Array.isArray(data.courses) ? data.courses : [...defaultCourses];
+            users = mergeLegacyUsers(sharedUsers, Array.isArray(localUsers) ? localUsers : []);
+            courses = mergeLegacyCourses(sharedCourses, Array.isArray(localCourses) ? localCourses : []);
+            if (!await saveData()) throw new Error("No se pudieron migrar los datos locales al servidor.");
             localStorage.setItem("edu_shared_migrated", "true");
         } else {
             users = Array.isArray(data.users) ? data.users : [...defaultUsers];
@@ -50,6 +52,27 @@ async function loadSharedData() {
     }
 }
 
+function mergeLegacyUsers(sharedUsers, localUsers) {
+    const merged = [...sharedUsers];
+    localUsers.forEach(localUser => {
+        const alreadyExists = merged.some(user =>
+            String(user.id) === String(localUser.id) || user.username === localUser.username
+        );
+        if (!alreadyExists) merged.push(localUser);
+    });
+    return merged;
+}
+
+function mergeLegacyCourses(sharedCourses, localCourses) {
+    const merged = [...sharedCourses];
+    localCourses.forEach(localCourse => {
+        if (!merged.some(course => String(course.id) === String(localCourse.id))) {
+            merged.push(localCourse);
+        }
+    });
+    return merged;
+}
+
 const saveData = async () => {
     try {
         const response = await fetch("/api/data", {
@@ -58,11 +81,22 @@ const saveData = async () => {
             body: JSON.stringify({ users, courses })
         });
         if (!response.ok) throw new Error("No se pudo guardar la información.");
+        return true;
     } catch (error) {
         console.error(error);
         alert("Los cambios no se pudieron guardar en el servidor.");
+        return false;
     }
 };
+
+function snapshotData() {
+    return JSON.parse(JSON.stringify({ users, courses }));
+}
+
+function restoreData(snapshot) {
+    users = snapshot.users;
+    courses = snapshot.courses;
+}
 
 function parseSchedule(schedule) {
     const normalized = schedule.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -317,7 +351,7 @@ document.getElementById("teachers-table").addEventListener("change", (e) => {
     renderAdmin();
 });
 
-document.getElementById("student-form").addEventListener("submit", (e) => {
+document.getElementById("student-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const id = document.getElementById("student-id").value;
     const name = document.getElementById("student-name").value.trim();
@@ -333,6 +367,7 @@ document.getElementById("student-form").addEventListener("submit", (e) => {
         return;
     }
 
+    const previousData = snapshotData();
     if (id) {
         // Actualizar
         const index = users.findIndex(u => u.id == id);
@@ -359,7 +394,11 @@ document.getElementById("student-form").addEventListener("submit", (e) => {
         users.push(newStudent);
     }
 
-    saveData();
+    if (!await saveData()) {
+        restoreData(previousData);
+        renderAdmin();
+        return;
+    }
     resetStudentForm();
     renderAdmin();
 });
@@ -388,7 +427,7 @@ function resetStudentForm() {
 }
 document.getElementById("cancel-edit").addEventListener("click", resetStudentForm);
 
-document.getElementById("teacher-form").addEventListener("submit", (e) => {
+document.getElementById("teacher-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const id = document.getElementById("teacher-id").value;
     const name = document.getElementById("teacher-name").value.trim();
@@ -410,12 +449,17 @@ document.getElementById("teacher-form").addEventListener("submit", (e) => {
     }
 
     if (existingTeacher) {
+        const previousData = snapshotData();
         existingTeacher.name = name;
         if (/^\d+$/.test(cedula)) {
             existingTeacher.cedula = cedula;
             existingTeacher.username = cedula;
         }
-        saveData();
+        if (!await saveData()) {
+            restoreData(previousData);
+            renderAdmin();
+            return;
+        }
         resetTeacherForm();
         renderAdmin();
         return;
@@ -440,9 +484,14 @@ document.getElementById("teacher-form").addEventListener("submit", (e) => {
         role: "teacher",
         name
     };
+    const previousData = snapshotData();
     users.push(teacher);
     if (assignedCourse) assignedCourse.teacherId = teacher.id;
-    saveData();
+    if (!await saveData()) {
+        restoreData(previousData);
+        renderAdmin();
+        return;
+    }
     resetTeacherForm();
     renderAdmin();
 });

@@ -11,7 +11,7 @@ npm start
 
 Abra `http://localhost:3000`.
 
-## Desplegar en Render
+## Desplegar en Render y conservar datos
 
 1. Cree un **Web Service** conectado a este repositorio.
 2. Configure **Build Command**: `npm install`
@@ -21,4 +21,6 @@ Abra `http://localhost:3000`.
 6. Agregue la variable `DATA_FILE=/var/data/state.json`
 7. Desplegue la aplicación.
 
-Sin el disco persistente, Render puede recrear el contenedor y restaurar los datos al iniciar. Cada navegador se autentica contra el mismo servidor y recibe las cuentas creadas por el administrador.
+En Render, el servidor se niega a iniciar si falta `DATA_FILE`; así no se guardan datos nuevos en el almacenamiento temporal del contenedor por error. El disco persistente debe estar montado en la ruta indicada y conservarse al desplegar versiones nuevas. No elimine ni reemplace ese disco al actualizar.
+
+Cada navegador se autentica contra el mismo servidor y recibe las cuentas creadas por el administrador. El servidor escribe los cambios de forma atómica para evitar archivos incompletos si se interrumpe una escritura.
